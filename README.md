@@ -10,12 +10,12 @@ WIFI_SSID="your_wifi_name"
 WIFI_PASSWD="your_wifi_password"
 ```
 
-5 - insert sd-card into Pi and leave it there\
+5 - insert sd-card into Pi and leave it there
 
-<<< Now Pi with Klipper is working and you can use UI http://192.168.0.169 (paste your Pi ip) and edit `printer.cfg`. But now it's disconnected from printer mainboard
+<<< Now Pi with Klipper is working and you can use Mainsail UI http://192.168.0.169 (paste your Pi ip) and edit `printer.cfg`. But now it's disconnected from printer mainboard
 
-6 - phisicaly connect Pi to printer mainboard via UART (check image ./img_uart_connection.png)\
-7 - go to `printer.cfg` and change connection type\
+6 - physicaly connect Pi to printer mainboard via UART (check image ./img_uart_connection.png)\
+7 - in Mainsail UI go to `printer.cfg` and change connection type\
 from:
 
 ```
@@ -30,7 +30,7 @@ to:
 serial: /dev/ttyS0
 ```
 
-8 - go to `printer.cfg` and change gcode files storage \
+8 - in `printer.cfg` and change gcode files storage\
 from:
 
 ```
@@ -52,10 +52,10 @@ path: /home/biqu/printer_data/gcodes/
 
 You can build latest `./ZNP_ROBIN_NANO.bin` by youself
 
-1 - connect to Pi via SSH
+1 - connect to Pi via SSH (paste your Pi ip)
 
 ```
-ssh biqu@192.168.0.169 (paste your Pi ip)
+ssh biqu@192.168.0.169
 ```
 
 pass is also "biqu"
@@ -105,3 +105,104 @@ x FAN1(PB0) - dead and unused (always 24v)\
 FAN2(PA7) - model fan\
 FAN3(PB9) - hotend fan\
 24v - mcu fan (with buck converter 24->12v) + LED (with phisical switch)
+
+## How to auto configure Input Shaping (Measuring Resonances)
+
+Methodology ref - https://www.klipper3d.org/Measuring_Resonances.html
+
+1 - connect ADXL345 to BTT PI using image ./img_btt_pi_gpio.png
+
+|        | BTT PI                      | ADXL345 |        |
+| :----- | :-------------------------- | :------ | :----- |
+| black  | (20) GND                    | GND     | black  |
+| red    | (17) 3.3V                   | VCC     | red    |
+| orange | (24) PG12 GPIO204           | CS      | orange |
+| yellow | (21) PH8 GPIO232, SPI1_MISO | SDO     | yellow |
+| blue   | (19) PH7 GPIO231, SPI1_MOSI | SDA     | blue   |
+| green  | (23) PH6 GPIO230, SPI1      | SCL     | green  |
+
+2 - install soft on BTT PI (connect `ssh biqu@192.168.0.169`)
+
+```
+sudo apt update
+sudo apt install python3-numpy python3-matplotlib libopenblas-dev
+~/klippy-env/bin/pip install -v numpy
+```
+
+check for no error
+
+```
+~/klippy-env/bin/python -c 'import numpy;'
+```
+
+3 - go to `/boot/armbianEnv.txt` and enable line
+
+```
+overlays=hdmi spidev1_2
+```
+
+4 - in Mainsail UI go to `printer.cfg` and add (and save config after)
+
+```
+[mcu host]
+serial: /tmp/klipper_host_mcu
+
+[adxl345]
+cs_pin: host:gpio204
+spi_bus: spidev1.2
+
+[resonance_tester]
+accel_chip: adxl345
+probe_points: 117,117,10
+```
+
+5 - on BTT PI check for the service
+
+```
+sudo systemctl status klipper-mcu.service
+```
+
+If u got an error like: `MCU 'host' error during config: Unable to open spi device` then updating all components (in Mainsail UI) can help
+
+6 - in Mainsail UI use command `TEST_RESONANCES AXIS=X` and `TEST_RESONANCES AXIS=Y` separately
+
+!Be ready to use `M112` to abort the test in case of emergency!
+
+7 - on BTT PI run separately
+
+```
+~/klipper/scripts/calibrate_shaper.py /tmp/resonances_x_*.csv -o /tmp/shaper_calibrate_x.png
+~/klipper/scripts/calibrate_shaper.py /tmp/resonances_y_*.csv -o /tmp/shaper_calibrate_y.png
+```
+
+U'll get shapers calculation and recommendation summary right in CLI
+
+8 - or u can copy (e.g. via WinSCP) images `/tmp/shaper_calibrate_x.png` and `/tmp/shaper_calibrate_y.png` to PC and analyze graphs by youself
+
+9 - add result shapers into `printer.cfg`
+
+```
+[input_shaper]
+shaper_type_y = mzv
+shaper_freq_y = 37.6
+shaper_type_x = 2hump_ei
+shaper_freq_x = 82.6
+```
+
+10 - disable lines in `printer.cfg`
+
+```
+# [mcu host]
+# serial: /tmp/klipper_host_mcu
+
+# Use those 2 sections just to auto-configure Input Shaper
+# [adxl345]
+# cs_pin: host:gpio204
+# spi_bus: spidev1.2
+
+# [resonance_tester]
+# accel_chip: adxl345
+# probe_points: 117,117,10
+```
+
+and disconnect ADXL345
